@@ -1,3 +1,16 @@
+## LightND - 代码结构整理（2026-11-30）
+
+### 变更内容（无功能变更）：
+ - 模块合并：项目 Python 模块由 20 个减少至 9 个（`config` / `book_struct` / `bookbank` / `netwk` / `downloadprocess` / `txtprocess` / `BySide` / `ui` / `LightNV`），另保留独立脚本 `uploader.py`。
+   - `ui/` 包的 8 个界面模块与 `prg_import.py` 合并为 `ui.py`；
+   - `prg_export.py` 合并进 `bookbank.py`；
+   - `image_search.py` 合并进 `netwk.py`（搜索历史改为首次使用时加载，行为不变）；
+   - `ftpsync.py` 合并进 `LightNV.py`；
+   - 删除无引用的临时脚本 `novelsrh.py`、`timetest.py`。
+ - 合并过程仅做等价代码搬移，未修改任何业务逻辑；`ui/ui_update.py` 中的 `TitleWidget` / `VolumeWidget` / `font1~3` 与其他界面模块重名，分别改名为 `UpdateTitleWidget` / `UpdateVolumeWidget` / `UPD_FONT_1~3`。
+ - 各界面模块原有的 `activate()` / `main()` 演示入口被移除（合并后单模块只能有一个 `__main__`）。
+
+
 ## LightND - Release v8.8
 
 ### What's New:

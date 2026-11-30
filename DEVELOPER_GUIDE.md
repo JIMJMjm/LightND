@@ -1,9 +1,7 @@
-from ui.ui_bookwidget import BookWidget
-
 # LightND 开发者指南
 
-> 版本：Release v8.5.3  
-> 最后更新：2026-05-13
+> 版本：Release v8.8  
+> 最后更新：2026-11-30
 
 ---
 
@@ -45,37 +43,19 @@ LightND 是一款基于 **PySide6**(QT) 构建的 Windows 桌面应用程序，�
 
 ### 架构分层
 
-```
-┌──────────────────────────────────────────────┐
-│  UI 层 (ui/)                                 │
-│  ┌──────────┬──────────┬──────────┬────────┐ │
-│  │MainWindow│BookWidget│ConfigWin │DetailWin││
-│  └──────────┴──────────┴──────────┴────────┘ │
-├──────────────────────────────────────────────┤
-│  自定义控件层 (BySide.py)                     │
-│  ClickableLabel | WidgetGrid | ScrollField   │
-├──────────────────────────────────────────────┤
-│  业务逻辑层                                   │
-│  ┌──────────┬──────────┬──────────┬────────┐ │
-│  │download   │txtprocess│bookbank  │prg_    │ │
-│  │process.py │.py       │.py       │export/ │ │
-│  │           │          │          │import  │ │
-│  └──────────┴──────────┴──────────┴────────┘ │
-├──────────────────────────────────────────────┤
-│  领域模型层 (book_struct.py)                  │
-│  Book → BankedBook → HmzedBook → BookLuxury  │
-├──────────────────────────────────────────────┤
-│  基础设施层                                   │
-│  ┌──────────┬──────────┬──────────┐          │
-│  │netwk.py  │config.py │BySide.py │          │
-│  │(HTTP/HTML│(配置/i18n)│(Qt工具)  │          │
-│  └──────────┴──────────┴──────────┘          │
-├──────────────────────────────────────────────┤
-│  外部依赖                                     │
-│  PySide6 | BeautifulSoup4 | python-docx      │
-│  Pillow  | pandoc/calibre | requests         │
-└──────────────────────────────────────────────┘
-```
+| 层            | 模块                 | 职责                                                     |
+|--------------|--------------------|--------------------------------------------------------|
+| UI 层         | `ui.py`            | 主窗口、书卡、配置、细节、评分、任务、更新、RMZ 导入窗口                         |
+| 自定义控件层      | `BySide.py`        | ClickableLabel / WidgetGrid / ScrollField 等 Qt 控件扩展    |
+| 业务逻辑层       | `downloadprocess.py` | 下载流程控制                                               |
+|              | `txtprocess.py`    | 文本格式化与电子书转换                                            |
+|              | `bookbank.py`      | 书库读写、排序筛选，以及 RMZ 导出/导入                                  |
+|              | `netwk.py`         | HTTP 请求与 HTML 解析，以及插图搜索 (ISF)                           |
+| 领域模型层       | `book_struct.py`   | Book → BankedBook → HmzedBook、BookLuxury                 |
+| 基础设施层       | `config.py`        | 全局配置、i18n、通用文件工具                                       |
+| 应用入口        | `LightNV.py`       | MainWindow 控制器、线程池调度、FTP 云同步                            |
+
+外部依赖：PySide6、BeautifulSoup4、python-docx、Pillow、pandoc / calibre、requests。
 
 ---
 
@@ -153,7 +133,7 @@ python LightNV.py
 ### 开发注意事项
 
 - `.gitignore` 排除了 `bank.json`、`config.json`、`novel/`、`rmz/` 等运行时生成的文件。若需共享测试数据，请从备份中恢复。
-- UI 文件（`ui/*.py`）由 Qt Designer 生成的 `.ui` 文件经 `pyuic6` 转换而来。转换命令封装在 `txtprocess.py:ui_2_py()` 函数中。
+- 界面代码集中在 `ui.py`。其最初由 Qt Designer 生成的 `.ui` 文件经 `pyuic6` 转换而来，现以「模块合并」的方式维护：文件内按来源分成若干带注释的段落，新增/修改界面时直接在该文件对应段落中编辑。`txtprocess.py:ui_2_py()` 仍保留为可选的 `pyuic6` 转换封装。
 
 ---
 
@@ -168,10 +148,12 @@ LightND/
 │   ├── Texter              # 格式化参数封装 & 执行
 │   ├── Todolist            # 多任务清单管理
 │   ├── WorkerRunnable      # QRunnable 封装，用于线程池任务提交
+│   ├── FtpWorker           # FTP 云同步工作对象（运行在 QThread 中）
+│   ├── FtpSyncManager      # FTP 连接测试 / bank.json 上传与下载
 │   └── activate()          # 启动函数：创建窗口 → 渲染书库 → 连接信号
 │
 ├── config.py               # ★ 全局配置 & 国际化
-│   ├── DEFAULT_SETTING     # 默认配置字典（20 项配置）
+│   ├── DEFAULT_SETTING     # 默认配置字典
 │   ├── get_global_settings()  # 读取/初始化 config.json
 │   ├── modify_global_settings() # 写入 config.json
 │   ├── translate_to()      # 国际化翻译函数
@@ -187,7 +169,7 @@ LightND/
 │   ├── HmzedBook(Book)     # 书籍元数据（存储在 *.hmz）
 │   └── BookLuxury          # 附加数据（prg, rtg, fav, lck）
 │
-├── bookbank.py             # ★ 书库管理层
+├── bookbank.py             # ★ 书库管理层（含 RMZ 导出/导入）
 │   ├── read_bank_file()    # 读取 bank.json → List[BankedBook]
 │   ├── save_as_bank()      # 序列化并写入 bank.json
 │   ├── generate_book_bank()# 扫描 novel/ 目录重建书库
@@ -197,13 +179,16 @@ LightND/
 │   ├── update_hmzfiles()   # 刷新 .hmz 缓存
 │   ├── filter_bw()         # 按文库/标签筛选
 │   ├── order_bw()          # 按名称/编码/时间排序
-│   ├── order_bw_ranked()   # 按评分排序
-│   ├── search_bw()         # 关键词搜索
+│   ├── search_bw()         # 关键词搜索（含高级搜索语法）
 │   ├── filter_liked_bw()   # 收藏筛选
 │   ├── get_all_info()      # 获取全部文库/标签枚举值
-│   └── getBookFromNumname()# 按编码查找书籍
+│   ├── getBookFromNumname()# 按编码查找书籍
+│   ├── save_as_rmz()       # 导出为 .rmz 文件
+│   ├── read_from_rmz()     # 从 .rmz 文件读取
+│   ├── parse_rmz_format()  # 解析文件名模板
+│   └── tag_replace()       # 替换模板标签
 │
-├── netwk.py                # ★ 网络请求层
+├── netwk.py                # ★ 网络请求层（含插图搜索 ISF）
 │   ├── GetRq               # HTTP 请求封装类
 │   │   ├── request()       # 发起 GET 请求（支持代理）
 │   │   ├── book_page_parser()    # 解析书籍信息页
@@ -214,7 +199,11 @@ LightND/
 │   │   ├── thumbrail_page_parser()    # 获取缩略图
 │   │   └── run()           # 统一入口，按类型分发
 │   ├── get_alllist()       # 获取书籍全部卷/章节列表
-│   └── get_fullinfo()      # 获取完整书籍信息（合并书页+目录页）
+│   ├── get_fullinfo()      # 获取完整书籍信息（合并书页+目录页）
+│   └── search_for()        # 插图搜索 (ISF) 入口
+│       ├── rlm_line_fit()  # 局部直线拟合，估算插图编号
+│       ├── process_srh()   # 并发探测可用插图编号
+│       └── download_t()    # 按编号下载插图
 │
 ├── downloadprocess.py      # ★ 下载流程层
 │   ├── DownloadTask        # 下载任务类
@@ -245,6 +234,7 @@ LightND/
 │   │   ├── form_each_volume()    # 处理单卷内容
 │   │   ├── form_text()           # 排版正文（标题 + 段落）
 │   │   └── form_pict_fdr()       # 排版插图
+│   ├── HFolderMD           # HFolder 的 markdown 变体（FORCE_DOCX=False）
 │   ├── Novel_docx()        # 创建标准格式的 Document 对象
 │   ├── put_headings()      # 添加标题（含字体设置）
 │   ├── put_title_page()    # 添加扉页
@@ -270,30 +260,18 @@ LightND/
 │   ├── AbstractSignalBond  # 信号绑定抽象（防止重入）
 │   └── extand_list_to()    # 二维列表扩展工具函数
 │
-├── prg_export.py           # RMZ 导出模块
-│   ├── save_as_rmz()       # 导出为 .rmz 文件
-│   ├── read_from_rmz()     # 从 .rmz 文件读取
-│   ├── parse_rmz_format()  # 解析文件名模板
-│   └── tag_replace()       # 替换模板标签
+├── ui.py                   # ★ 全部界面组件
+│   ├── Ui_MainWindow       # 主窗口布局
+│   ├── BookWidget          # 书库书籍卡片
+│   ├── Ui_Config / ConfigEntry   # 配置编辑窗口
+│   ├── DetailedWindow      # 细节窗口（卷列表 / 评分 / 进度）
+│   ├── StarRatingWidget / FavouriteWidget  # 星级评分 & 收藏控件
+│   ├── MissionWindow / TaskWidget          # 任务进度窗口
+│   ├── EditableTableWindow # 多任务编辑窗口
+│   ├── UpdateWindow        # 更新细节窗口
+│   ├── RmzImportWindow     # RMZ 导入对比窗口
+│   └── PrgWidget / RtgWidget / BookTitle / PrgChapterWidget
 │
-├── prg_import.py           # RMZ 导入模块
-│   ├── RmzImportWindow     # 导入对比窗口
-│   ├── BookTitle           # 书籍标题组件
-│   ├── PrgWidget           # 进度展示/编辑组件
-│   ├── PrgChapterWidget    # 单章进度复选框
-│   └── RtgWidget           # 评分展示/编辑组件
-│
-├── ui/                     # UI 组件目录
-│   ├── ui_LightNV.py       # 主窗口布局
-│   ├── ui_bookwidget.py    # 书库书籍卡片
-│   ├── ui_config.py        # 配置编辑窗口
-│   ├── ui_ctask.py         # 细节窗口
-│   ├── ui_rating.py        # 星级评分 & 收藏控件
-│   ├── ui_missions.py      # 任务进度窗口
-│   ├── ui_tdl.py           # 多任务编辑窗口
-│   └── ui_update.py        # 更新细节窗口
-│
-├── checklist.json          # 默认下载清单
 ├── appending.css           # EPUB CSS 注入
 ├── dlcp.wav                # 操作完成提示音
 ├── requirements.txt        # Python 依赖
@@ -320,6 +298,7 @@ LightND/
 - **格式化流程控制**：`textformer()` → `HFolder` 方法链
 - **书库状态管理**：`render_book_bank()`、`process_bw_list()`、排序/筛选参数维护
 - **线程池调度**：通过 `QThreadPool` + `WorkerRunnable` 提交异步任务
+- **云同步**：`FtpSyncManager`（FTP 连接/上传/下载）+ `FtpWorker`（在 `QThread` 中执行，避免阻塞界面）
 
 关键实例变量：
 
@@ -349,6 +328,8 @@ bw_list: list[BookWidget]                # 全部书籍卡片列表
 | `'m'`   | 获取缩略图   | `bytes`                                         |
 | `'f'`   | 获取插图文件夹 | `list[bytes]`                                   |
 | `'w'`   | 获取整本下载页 | `str`                                           |
+
+`netwk.py` 同时容纳插图搜索（ISF，`ENABLE_ISF`）的实现：`search_for()` 为入口，先用 `rlm_line_fit()` 拟合出插图的 HTML 编号，再由 `process_srh()` 并发试探可用编号，最后 `download_t()` 批量下载。搜索进度保存在 `srhistory.json`（首次使用时才会读取/创建）。
 
 ### 5.3 downloadprocess.py — 下载流程
 
@@ -404,6 +385,7 @@ EPUB 生成支持两条路径：
 核心数据文件：
 - **`bank.json`**：书库索引，存储 `List[BankedBook]`。通过 `SIMPLE_BANK_FILE` 配置项控制格式（易读 vs 紧凑）。
 - **`{numname}.hmz`**：每本书的元数据文件，存储 `HmzedBook`，包含全部卷/章节信息。
+- **`.rmz`**：阅读进度/评分的导出文件，由本模块的 `save_as_rmz()` / `read_from_rmz()` 读写。
 
 重要函数说明：
 
@@ -416,6 +398,8 @@ EPUB 生成支持两条路径：
 | `filter_bw()`           | 按指定字段筛选（3=bunko, 4=genre）             |
 | `order_bw()`            | 按指定字段排序（0=numname, 1=name, 2=addtime） |
 | `search_bw()`           | 模糊搜索（拼音 + 原文）                         |
+| `save_as_rmz()`         | 按文件名模板导出 .rmz（自动处理重名后缀）                |
+| `read_from_rmz()`       | 读取 .rmz，返回 `(数据, 类型)`                 |
 
 ### 5.6 BySide.py — 自定义控件库
 
@@ -582,6 +566,8 @@ refresh_bw_list()
 
 ### 7.4 RMZ 导入/导出流程
 
+导出逻辑位于 `bookbank.py`（`save_as_rmz` / `parse_rmz_format` / `tag_replace`），导入对比窗口 `RmzImportWindow` 位于 `ui.py`。
+
 **导出：**
 ```
 用户点击导出 → setExportMode(True)
@@ -613,6 +599,8 @@ handleSingleImport() → 按 numname 匹配当前书库
 ## 8. UI 架构
 
 ### 8.1 主窗口结构
+
+所有界面类都位于 `ui.py`，文件内按来源模块分成若干带注释的段落（评分控件 → 细节窗口 → 书卡 → 配置 → 任务 → 多任务 → 更新 → RMZ 导入 → 主窗口布局）。
 
 MainWindow 使用 `QTabWidget` 管理三个标签页：
 
@@ -848,11 +836,13 @@ def timetest(func, *args, **kwargs):
 部分模块支持直接运行进行测试：
 
 ```bash
-python book_struct.py   # 测试数据模型
+python book_struct.py      # 测试数据模型
+python bookbank.py         # 按 config 中的 BANK_UPDATE / HMZ_UPDATE 执行数据升级
 python downloadprocess.py  # 测试下载（会创建测试任务）
-python netwk.py         # 测试网络请求
-python image_search.py  # 测试插图搜索
+python txtprocess.py       # 生成示例 md 片段
 ```
+
+合并后 `ui.py` 不再保留各窗口的 `activate()` 预览入口；需要预览界面时，直接运行 `python LightNV.py`。
 
 ---
 

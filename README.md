@@ -89,25 +89,15 @@ python LightNV.py
 
 ```
 LightND/
-├── LightNV.py              # 应用主入口 & 主窗口控制器
+├── LightNV.py              # 应用主入口 & 主窗口控制器 (含 FTP 云同步)
 ├── config.py               # 全局配置 & 国际化 (i18n)
 ├── book_struct.py          # 领域模型 (Book / BankedBook / HmzedBook)
-├── bookbank.py             # 书库管理 (bank.json 读写、排序、筛选)
-├── netwk.py                # 网络请求 & HTML 解析
+├── bookbank.py             # 书库管理 (bank.json 读写、排序、筛选) + RMZ 导出/导入
+├── netwk.py                # 网络请求 & HTML 解析 (含插图搜索 ISF)
 ├── downloadprocess.py      # 下载流程控制
 ├── txtprocess.py           # 文本格式化 & 电子书转换
 ├── BySide.py               # 自定义 Qt 控件库
-├── prg_export.py           # RMZ 导出 (阅读数据序列化)
-├── prg_import.py           # RMZ 导入 (含冲突对比界面)
-├── ui/                     # UI 组件
-│   ├── ui_LightNV.py       #   主窗口布局
-│   ├── ui_bookwidget.py    #   书籍卡片组件
-│   ├── ui_config.py        #   配置编辑窗口
-│   ├── ui_ctask.py         #   细节窗口 (卷列表/评分/进度)
-│   ├── ui_rating.py        #   星级评分控件
-│   ├── ui_missions.py      #   任务进度窗口
-│   ├── ui_tdl.py           #   多任务编辑窗口
-│   └── ui_update.py        #   更新详情窗口
+├── ui.py                   # 全部界面组件 (主窗口 / 书卡 / 配置 / 细节 / 评分 / 任务 / 更新 / RMZ 导入)
 ├── images/                 # 图标 & 资源文件
 └── requirements.txt        # Python 依赖
 ```

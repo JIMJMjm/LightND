@@ -1,10 +1,13 @@
+import ftplib
 import json
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from os import listdir as ldr
 from os.path import exists as ext
 from shutil import copy2
 from sys import exit, argv
 from time import perf_counter as pfc
+from typing import Optional
 
 from PySide6.QtCore import QRunnable, QThreadPool, QPoint, Signal, QObject, QThread, QTimer
 from PySide6.QtGui import QPixmap
@@ -15,21 +18,14 @@ from BySide import WidgetGrid
 from book_struct import BankedBook
 from bookbank import (read_bank_file, get_all_info, order_bw as odb, filter_bw as ftb, search_bw as srb,
                       filter_liked_bw as flb, generate_book_bank, read_hmz_par, update_hmzfiles,
-                      compare_banks, save_as_bank, delete_book_files, remove_from_bank)
+                      compare_banks, save_as_bank, delete_book_files, remove_from_bank,
+                      save_as_rmz, read_from_rmz)
 from config import modify_global_settings as mgs, TProgressBar, CONFIG, succeeded, find_hmz, confirm_name
 from downloadprocess import DownloadTask, get_img
-from ftpsync import FtpSyncManager
 from netwk import get_alllist
-from prg_export import save_as_rmz, read_from_rmz
-from prg_import import RmzImportWindow
 from txtprocess import HFolder as HFd, convert_to_epub, NotAHFolderError, get_cover_from, convert2epub_pandoc
-from ui.ui_LightNV import Ui_MainWindow
-from ui.ui_bookwidget import BookWidget as BkWt
-from ui.ui_config import Ui_Config
-from ui.ui_ctask import DetailedWindow, get_default_name, restore_from_default_name
-from ui.ui_missions import MissionWindow
-from ui.ui_tdl import EditableTableWindow
-from ui.ui_update import UpdateWindow
+from ui import (Ui_MainWindow, BookWidget as BkWt, Ui_Config, DetailedWindow, get_default_name,
+                restore_from_default_name, MissionWindow, EditableTableWindow, UpdateWindow, RmzImportWindow)
 
 ALLDOCX, SEPDOCX, ALLEPUB, SEPEPUB, ALLAZW3, SEPAZW3 = 0, 1, 2, 3, 4, 5
 ORDER_BB, FILTER_BB = 0, 1
@@ -56,9 +52,115 @@ BANK_X, BANK_Y = BANK_RESOLUTION
 RENDER_X, RENDER_Y = BANK_X // 347, BANK_Y // 170 + 1
 
 if ENABLE_ISF:
-    from image_search import search_for as searchimg
+    from netwk import search_for as searchimg
 if not FORCE_DOCX:
     from txtprocess import HFolderMD as HFd
+
+
+# ================================================================================================
+# from ftpsync.py (FTP cloud sync)
+# ================================================================================================
+
+class FtpSyncManager:
+    def __init__(self):
+        self.ftp: Optional[ftplib.FTP] = None
+
+    def _connect(self, host: str, port: int, username: str, password: str) -> tuple[bool, str]:
+        try:
+            self.ftp = ftplib.FTP()
+            self.ftp.connect(host, port, timeout=10)
+            self.ftp.login(username, password)
+            return True, "ok"
+        except ftplib.all_errors as e:
+            self.ftp = None
+            return False, str(e)
+        except OSError as e:
+            self.ftp = None
+            return False, str(e)
+
+    def _disconnect(self):
+        if self.ftp is None:
+            return
+        try:
+            self.ftp.quit()
+        except ftplib.all_errors:
+            try:
+                self.ftp.close()
+            except ftplib.all_errors:
+                pass
+        finally:
+            self.ftp = None
+
+    def _ensure_remote_dir(self, remote_dir: str) -> tuple[bool, str]:
+        if self.ftp is None:
+            return False, "Not connected"
+        parts = [p for p in remote_dir.strip('/').split('/') if p]
+        try:
+            self.ftp.cwd('/')
+            for part in parts:
+                try:
+                    self.ftp.cwd(part)
+                except ftplib.all_errors:
+                    self.ftp.mkd(part)
+                    self.ftp.cwd(part)
+            return True, "ok"
+        except ftplib.all_errors as e:
+            return False, str(e)
+
+    def test_connection(self, host: str, port: int, username: str, password: str) -> tuple[bool, str]:
+        ok, msg = self._connect(host, port, username, password)
+        self._disconnect()
+        return ok, msg
+
+    def upload_bank(self, host: str, port: int, username: str, password: str,
+                    local_path: str = "bank.json",
+                    remote_dir: str = "/lightnd/",
+                    remote_file: str = "bank.json") -> tuple[bool, str]:
+        if not ext(local_path):
+            return False, "Local bank.json not found."
+
+        ok, msg = self._connect(host, port, username, password)
+        if not ok:
+            return False, msg
+
+        try:
+            ok, msg = self._ensure_remote_dir(remote_dir)
+            if not ok:
+                return False, msg
+
+            with open(local_path, 'rb') as fh:
+                self.ftp.storbinary(f'STOR {remote_file}', fh)
+            return True, "Upload complete."
+        except ftplib.all_errors as e:
+            return False, str(e)
+        finally:
+            self._disconnect()
+
+    def download_bank(self, host: str, port: int, username: str, password: str,
+                      remote_dir: str = "/lightnd/",
+                      remote_file: str = "bank.json") -> tuple[bool, str, Optional[bytes]]:
+        ok, msg = self._connect(host, port, username, password)
+        if not ok:
+            return False, msg, None
+
+        try:
+            try:
+                self.ftp.cwd(remote_dir)
+            except ftplib.all_errors:
+                return False, f"Remote directory {remote_dir} not found. Upload first.", None
+
+            try:
+                self.ftp.size(remote_file)
+            except ftplib.all_errors:
+                return False, f"Remote file {remote_file} not found. Upload first.", None
+
+            buffer = BytesIO()
+            self.ftp.retrbinary(f'RETR {remote_file}', buffer.write)
+            return True, "Download complete.", buffer.getvalue()
+        except ftplib.all_errors as e:
+            return False, str(e), None
+        finally:
+            self._disconnect()
 
 
 class WorkerRunnable(QRunnable):
