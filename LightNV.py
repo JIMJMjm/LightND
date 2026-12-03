@@ -10,17 +10,16 @@ from time import perf_counter as pfc
 from typing import Optional
 
 from PySide6.QtCore import QRunnable, QThreadPool, QPoint, Signal, QObject, QThread, QTimer
-from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QApplication, QMainWindow, QFileDialog, QWidget, QMessageBox
+from PySide6.QtWidgets import QApplication, QMainWindow, QFileDialog, QMessageBox
 from typing_extensions import Literal
 
-from BySide import WidgetGrid
+from BySide import WidgetGrid, cached_pixmap
 from book_struct import BankedBook
 from bookbank import (read_bank_file, get_all_info, order_bw as odb, filter_bw as ftb, search_bw as srb,
                       filter_liked_bw as flb, generate_book_bank, read_hmz_par, update_hmzfiles,
                       compare_banks, save_as_bank, delete_book_files, remove_from_bank,
                       save_as_rmz, read_from_rmz)
-from config import modify_global_settings as mgs, TProgressBar, CONFIG, succeeded, find_hmz, confirm_name
+from config import modify_global_settings as mgs, TProgressBar, CONFIG, LANG, succeeded, find_hmz, confirm_name
 from downloadprocess import DownloadTask, get_img
 from netwk import get_alllist
 from txtprocess import HFolder as HFd, convert_to_epub, NotAHFolderError, get_cover_from, convert2epub_pandoc
@@ -93,7 +92,7 @@ class FtpSyncManager:
 
     def _ensure_remote_dir(self, remote_dir: str) -> tuple[bool, str]:
         if self.ftp is None:
-            return False, "Not connected"
+            return False, LANG['FTP_ERR_NOT_CONNECTED']
         parts = [p for p in remote_dir.strip('/').split('/') if p]
         try:
             self.ftp.cwd('/')
@@ -117,7 +116,7 @@ class FtpSyncManager:
                     remote_dir: str = "/lightnd/",
                     remote_file: str = "bank.json") -> tuple[bool, str]:
         if not ext(local_path):
-            return False, "Local bank.json not found."
+            return False, LANG['FTP_ERR_NO_LOCAL_BANK']
 
         ok, msg = self._connect(host, port, username, password)
         if not ok:
@@ -130,7 +129,7 @@ class FtpSyncManager:
 
             with open(local_path, 'rb') as fh:
                 self.ftp.storbinary(f'STOR {remote_file}', fh)
-            return True, "Upload complete."
+            return True, LANG['FTP_UPLOAD_DONE']
         except ftplib.all_errors as e:
             return False, str(e)
         finally:
@@ -147,16 +146,16 @@ class FtpSyncManager:
             try:
                 self.ftp.cwd(remote_dir)
             except ftplib.all_errors:
-                return False, f"Remote directory {remote_dir} not found. Upload first.", None
+                return False, LANG['FTP_ERR_REMOTE_DIR'].format(remote_dir), None
 
             try:
                 self.ftp.size(remote_file)
             except ftplib.all_errors:
-                return False, f"Remote file {remote_file} not found. Upload first.", None
+                return False, LANG['FTP_ERR_REMOTE_FILE'].format(remote_file), None
 
             buffer = BytesIO()
             self.ftp.retrbinary(f'RETR {remote_file}', buffer.write)
-            return True, "Download complete.", buffer.getvalue()
+            return True, LANG['FTP_DOWNLOAD_DONE'], buffer.getvalue()
         except ftplib.all_errors as e:
             return False, str(e), None
         finally:
@@ -188,27 +187,30 @@ class FtpWorker(QObject):
         self.args = args
 
     def run(self):
-        if self.operation == 'test':
-            host, port, username, password = self.args
-            ok, msg = self.manager.test_connection(host, port, username, password)
-            if ok:
-                self.finished.emit(msg)
-            else:
-                self.error.emit(msg)
-        elif self.operation == 'upload':
-            host, port, username, password = self.args
-            ok, msg = self.manager.upload_bank(host, port, username, password)
-            if ok:
-                self.finished.emit(msg)
-            else:
-                self.error.emit(msg)
-        elif self.operation == 'download':
-            host, port, username, password = self.args
+        operation = self.operation
+        if operation not in ('test', 'upload', 'download'):
+            return
+        host, port, username, password = self.args
+        if operation == 'download':
             ok, msg, data = self.manager.download_bank(host, port, username, password)
             if ok and data is not None:
                 self.bank_downloaded.emit(data)
             else:
                 self.error.emit(msg)
+            return
+        if operation == 'upload':
+            ok, msg = self.manager.upload_bank(host, port, username, password)
+        else:
+            ok, msg = self.manager.test_connection(host, port, username, password)
+        if ok:
+            self.finished.emit(msg)
+        else:
+            self.error.emit(msg)
+
+
+# ``Downloader.set_param`` type codes -> attribute names.
+DOWNLOADER_PARAM_ATTRS = {0: 'numname', 1: 'content', 2: 'mode', 3: 'merging', 4: 'global_directory',
+                          5: 'docx_control'}
 
 
 class Downloader:
@@ -230,24 +232,18 @@ class Downloader:
         :param _type: NUMNAME, CONTENT, MODE, MERGING, GLOBAL_DIRECTORY, DOCX_CONTROL = 0, 1, 2, 3, 4, 5
         :return: returns the data inputed.
         """
-        if _type == 0:
-            self.numname = data
-        elif _type == 1:
-            self.content = data
-        elif _type == 2:
-            self.mode = data
-        elif _type == 3:
-            self.merging = data
-        elif _type == 4:
-            self.global_directory = data
-        elif _type == 5:
-            self.docx_control = data
+        try:
+            attribute = DOWNLOADER_PARAM_ATTRS.get(_type)
+        except TypeError:
+            attribute = None
+        if attribute is not None:
+            setattr(self, attribute, data)
         return data
 
     def select_global_directory(self):
         directory = QFileDialog.getExistingDirectory(
             None,
-            'Select Directory',
+            LANG['SELECT_DIRECTORY'],
             BANK_PATH,
         )
 
@@ -306,7 +302,7 @@ class ISFer:
     def select_goal_directory(self, drct: bool | str = False):
         directory = QFileDialog.getExistingDirectory(
             None,
-            'Select Directory',
+            LANG['SELECT_DIRECTORY'],
             BANK_PATH,
         ) if not drct else drct
 
@@ -336,7 +332,7 @@ class ISFer:
     def select_dl_directory(self, drct=False):
         directory = QFileDialog.getExistingDirectory(
             None,
-            'Select Directory',
+            LANG['SELECT_DIRECTORY'],
             BANK_PATH,
         ) if not drct else drct
 
@@ -410,15 +406,17 @@ class MainWindow(QMainWindow):
         self.todolist.changed.connect(lambda: self.ui.NumnameInput.setText('#Todo-List#'))
         self.buttonGroup = (self.ui.DOCX1, self.ui.DOCX2, self.ui.EPUB1, self.ui.EPUB2, self.ui.AZW1, self.ui.AZW2)
 
-        self.hidden_veil = QWidget(parent=self.ui.BBScroll)
-        self.hidden_veil.setHidden(True)
-
         if ENABLE_BANK:
+            # One persistent grid: filtering only repositions the visible rows.
+            self.bank_grid = WidgetGrid(self.ui.BBScroll)
+            self.bank_grid.setChildSize((347, 170))
+            self.ui.BBScroll.setMainWidget(self.bank_grid)
+
             self.g_opt = [self.ui.g_menu.addAction(self.lang['BB_MenuAll'])]
             self.b_opt = [self.ui.b_menu.addAction(self.lang['BB_MenuAll'])]
 
-            self.UAR = QPixmap("images/dorder.png").scaled(26, 26)
-            self.DAR = QPixmap("images/uorder.png").scaled(26, 26)
+            self.UAR = cached_pixmap("images/dorder.png", (26, 26))
+            self.DAR = cached_pixmap("images/uorder.png", (26, 26))
 
             bank = read_bank_file()
             bll = [BkWt(bankinfo=i) for i in bank]
@@ -476,6 +474,7 @@ class MainWindow(QMainWindow):
         else:
             vl = int(scr_value * (total_bws // RENDER_X) / min((total_bws // old_rx), 1))
         self.ui.BBScroll.verticalScrollBar().setValue(vl)
+        self.init_bwlist(self.ui.BBScroll.verticalScrollBar().value())
 
     def DownloadContentControl(self):
         self.downloader.set_param(4 + self.ui.DC.id(self.ui.DC.checkedButton()), 1)
@@ -579,7 +578,7 @@ class MainWindow(QMainWindow):
             self,
             self.lang['SELECT_FILE'],
             "",
-            "MD-Like Files (*.docx, *.md)"
+            self.lang['CV_filter_md']
         )
 
         if not file_path:
@@ -638,7 +637,7 @@ class MainWindow(QMainWindow):
             self,
             self.lang['SELECT_FILE'],
             "",
-            "Image Files (*.jpg; *.png; *jpeg)"
+            self.lang['CV_filter_image']
         )
 
         if file_path:
@@ -1125,9 +1124,6 @@ class MainWindow(QMainWindow):
             return
         global RENDER_X, RENDER_Y
 
-        for i in self.bw_list:
-            i.setParent(self.hidden_veil)
-
         self.ui.none_sr.setHidden(True)
 
         if bw_list is None:
@@ -1142,20 +1138,29 @@ class MainWindow(QMainWindow):
             RENDER_X = rx
             RENDER_Y = ry
 
-        for i in bw_list[:rx * (ry + RENDER_RANGE)]:
-            i.Initialize()
+        height = (len(bw_list) + rx - 1) // rx
+        self.bank_grid.widgetList = bw_list
+        self.bank_grid.setFixedSize(347 * rx, 170 * height)
 
-        bookgrid = WidgetGrid(self.ui.BBScroll)
-        bookgrid.widgetList = bw_list
-        bookgrid.setChildSize((347, 170))
-        ht = (len(bw_list) + rx - 1) // rx
-        bookgrid.setGridSize((rx, ht))
-        bookgrid.setFixedSize(347 * rx, 170 * ht)
+        for i in self.bw_list:
+            i.hide()
 
-        for i in bw_list:
-            bookgrid.addWidget(i)
+        first_row = max(0, self.ui.BBScroll.verticalScrollBar().value() // 170)
+        self.place_bank_widgets(bw_list, first_row, first_row + ry + RENDER_RANGE, rx)
 
-        self.ui.BBScroll.setMainWidget(bookgrid)
+    def place_bank_widgets(self, bw_list, first_row: int, last_row: int, rx: int = None):
+        """Parent, position and initialise the rows that can currently be seen."""
+        if rx is None:
+            rx = RENDER_X
+        start = max(0, first_row) * rx
+        end = min(len(bw_list), max(0, last_row) * rx)
+        for index in range(start, end):
+            widget = bw_list[index]
+            if widget.parent() is not self.bank_grid:
+                widget.setParent(self.bank_grid)
+            widget.move((index % rx) * 347, (index // rx) * 170)
+            widget.show()
+            widget.Initialize()
 
     def process_bw_list(self) -> list:
         bw_list = self.bw_list
@@ -1177,7 +1182,7 @@ class MainWindow(QMainWindow):
             return
         self.bb_param = ['', '', [1, 1], '']
         self.bb_liked = 0
-        self.ui.flt_liked.setPixmap(QPixmap("images/heart_h.png").scaled(28, 28))
+        self.ui.flt_liked.setPixmap(cached_pixmap("images/heart_h.png", (28, 28)))
         self.ui.order_arrow.setPixmap(self.DAR)
         self.ui.flt_search.setText('')
         self.ui.od_bank.setFocus()
@@ -1189,16 +1194,19 @@ class MainWindow(QMainWindow):
     def init_bwlist(self, y_pos: int):
         if not ENABLE_BANK:
             return
-        bw_list = self.ui.BBScroll.mainwidget.widgetList
-        cur_wid = y_pos // 170 * RENDER_X + RENDER_X
-        part_list = bw_list[cur_wid: cur_wid + RENDER_X * RENDER_Y]
-        for i in part_list:
-            i.Initialize()
+        bw_list = self.bank_grid.widgetList
+        if not bw_list:
+            return
+        first_row = max(0, y_pos // 170)
+        self.place_bank_widgets(bw_list, first_row, first_row + RENDER_Y + RENDER_RANGE)
 
     def refresh_bw_list(self):
         bb_info = get_all_info()
         bank = read_bank_file()
         curr_bank = [i.bankinfo for i in self.bw_list]
+        # Membership in a list of books is O(n); hash sets keep the refreshes linear.
+        bank_set = set(bank)
+        curr_set = set(curr_bank)
         update_hmzfiles()
 
         self.ui.g_menu.clear()
@@ -1208,7 +1216,7 @@ class MainWindow(QMainWindow):
         self.g_opt += [self.ui.g_menu.addAction(i) for i in bb_info[0]]
         self.b_opt += [self.ui.b_menu.addAction(i) for i in bb_info[1]]
 
-        stale_indices = [y for y, i in enumerate(curr_bank) if i not in bank]
+        stale_indices = [y for y, i in enumerate(curr_bank) if i not in bank_set]
         for y in reversed(stale_indices):
             self.bw_list[y].setHidden(True)
             self.bw_list[y].deleteLater()
@@ -1216,12 +1224,12 @@ class MainWindow(QMainWindow):
 
         new_bw = []
         for i in bank:
-            if i not in curr_bank:
+            if i not in curr_set:
                 bw_new = BkWt(bankinfo=i)
                 new_bw.append(bw_new)
                 self.bw_list.append(bw_new)
         for bw in self.bw_list:
-            if bw.bankinfo in bank:
+            if bw.bankinfo in bank_set:
                 path = f'{bw.bankinfo.directory}/{bw.bankinfo.name}/{bw.bankinfo.numname}.hmz'
                 hmzfi = read_hmz_par(path)
                 bw.update_hmzinfo(hmzfi)
@@ -1281,11 +1289,11 @@ class MainWindow(QMainWindow):
         if warning == 'ADDBANK':
             self.warningWindow = QMessageBox()
             self.warningWindow.setModal(True)
-            self.warningWindow.setWindowTitle("Warning while adding new book to Bank")
+            self.warningWindow.setWindowTitle(self.lang['WARN_ADDBANK_TITLE'])
             self.warningWindow.setIcon(QMessageBox.Icon.Warning)
-            self.warningWindow.setText("<b>The book name has possibly changed.</b>")
-            self.warningWindow.setInformativeText("Reading progress and rankings are automatically exported.")
-            btn_clean = self.warningWindow.addButton("OK", QMessageBox.ButtonRole.AcceptRole)
+            self.warningWindow.setText(self.lang['WARN_ADDBANK_TEXT'])
+            self.warningWindow.setInformativeText(self.lang['WARN_ADDBANK_INFO'])
+            btn_clean = self.warningWindow.addButton(self.lang['WARN_OK'], QMessageBox.ButtonRole.AcceptRole)
 
             self.warningWindow.show()
             clicked_button = self.warningWindow.clickedButton()
@@ -1295,12 +1303,11 @@ class MainWindow(QMainWindow):
             self.warningWindow = QMessageBox()
             self.warningWindow.setParent(self)
             self.warningWindow.setModal(False)
-            self.warningWindow.setWindowTitle("Warning while downloading")
+            self.warningWindow.setWindowTitle(self.lang['WARN_COPYRIGHT_TITLE'])
             self.warningWindow.setIcon(QMessageBox.Icon.Warning)
-            self.warningWindow.setText("This book was taken down for <b>No copyright</b>.")
-            self.warningWindow.setInformativeText("Downloading from the server directly.<br>Detail mode and "
-                                                  "illustration download is now invalid.")
-            btn_clean = self.warningWindow.addButton("OK", QMessageBox.ButtonRole.AcceptRole)
+            self.warningWindow.setText(self.lang['WARN_COPYRIGHT_TEXT'])
+            self.warningWindow.setInformativeText(self.lang['WARN_COPYRIGHT_INFO'])
+            btn_clean = self.warningWindow.addButton(self.lang['WARN_OK'], QMessageBox.ButtonRole.AcceptRole)
 
             self.warningWindow.show()
             clicked_button = self.warningWindow.clickedButton()
@@ -1310,13 +1317,12 @@ class MainWindow(QMainWindow):
             self.warningWindow = QMessageBox()
             # self.warningWindow.setParent(self)
             self.warningWindow.setModal(True)
-            self.warningWindow.setWindowTitle("Warning")
+            self.warningWindow.setWindowTitle(self.lang['WARN_RESET_TITLE'])
             self.warningWindow.setIcon(QMessageBox.Icon.Warning)
-            self.warningWindow.setText("<b>You are trying to RESET your bank.</b>")
-            self.warningWindow.setInformativeText("This process is PERMANENT.<br>All reading process, ratings and other"
-                                                  " data will be lost.<br>Continue anyway?")
-            btn_clean = self.warningWindow.addButton("Yes", QMessageBox.ButtonRole.AcceptRole)
-            self.warningWindow.addButton("No", QMessageBox.ButtonRole.RejectRole)
+            self.warningWindow.setText(self.lang['WARN_RESET_TEXT'])
+            self.warningWindow.setInformativeText(self.lang['WARN_RESET_INFO'])
+            btn_clean = self.warningWindow.addButton(self.lang['WARN_YES'], QMessageBox.ButtonRole.AcceptRole)
+            self.warningWindow.addButton(self.lang['WARN_NO'], QMessageBox.ButtonRole.RejectRole)
 
             self.warningWindow.exec()
             clicked_button = self.warningWindow.clickedButton()
@@ -1341,11 +1347,11 @@ class MainWindow(QMainWindow):
             self.bb_liked = 2
 
         if self.bb_liked == 0:
-            flt_l.setPixmap(QPixmap("images/heart_h.png").scaled(28, 28))
+            flt_l.setPixmap(cached_pixmap("images/heart_h.png", (28, 28)))
         if self.bb_liked == 1:
-            flt_l.setPixmap(QPixmap("images/heart_f.png").scaled(28, 28))
+            flt_l.setPixmap(cached_pixmap("images/heart_f.png", (28, 28)))
         if self.bb_liked == 2:
-            flt_l.setPixmap(QPixmap("images/heart_e.png").scaled(28, 28))
+            flt_l.setPixmap(cached_pixmap("images/heart_e.png", (28, 28)))
 
         self.render_book_bank(self.process_bw_list())
 
@@ -1413,7 +1419,7 @@ class MainWindow(QMainWindow):
             self,
             self.lang['choose_RMZ'],
             f"{RMZ_EXPORT_PATH}",
-            "Rmz (*.rmz)"
+            self.lang['RMZ_filter']
         )
 
         if files:

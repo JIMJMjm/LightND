@@ -125,10 +125,11 @@ class DownloadTask(object):
 
     def check_current_folder(self, adr, _type=-1):
         if _type == -1:
+            existing = set(ldr(adr))
             volumes = [i[0] for i in self.hmzbook.allnet]
-            for i in volumes:
-                if i not in ldr(adr):
-                    return max(volumes.index(i), 1)
+            for index, volume in enumerate(volumes):
+                if volume not in existing:
+                    return max(index, 1)
         ord_ = ordered_ldr(adr)
         return len(ord_[0]) + ord_[1]
 
@@ -183,25 +184,23 @@ class DownloadTask(object):
         if ext(out):
             remove(out)
 
-        f = open(out, 'a', encoding='utf-8')
-        for i in range(len(file_all)):
-            if ext(fn := f'{folder}/{str(i + 1)}.txt'):
-                adding = open(fn, encoding='utf-8')
-                f.write(adding.read())
-                f.write('\n')
-        f.close()
+        with open(out, 'a', encoding='utf-8') as f:
+            for i in range(len(file_all)):
+                if ext(fn := f'{folder}/{str(i + 1)}.txt'):
+                    with open(fn, encoding='utf-8') as adding:
+                        f.write(adding.read())
+                    f.write('\n')
 
     def mergeToSeries(self):
         out = f'{self.rname}/{self.hmzbook.name}.txt'
         if ext(out):
             remove(out)
-        f = open(out, 'a', encoding='utf-8')
-        for i in range(len(self.hmzbook.allnet)):
-            if ext(fn := f'{self.rname}/{self.hmzbook.allnet[i][0]}/{self.hmzbook.allnet[i][0]}.txt'):
-                adding = open(fn, encoding='utf-8')
-                f.write(adding.read())
-                f.write('\n')
-        f.close()
+        with open(out, 'a', encoding='utf-8') as f:
+            for i in range(len(self.hmzbook.allnet)):
+                if ext(fn := f'{self.rname}/{self.hmzbook.allnet[i][0]}/{self.hmzbook.allnet[i][0]}.txt'):
+                    with open(fn, encoding='utf-8') as adding:
+                        f.write(adding.read())
+                    f.write('\n')
 
     def txt_split(self):
         fileplace = f'{self.rname}/{self.hmzbook.name}.txt'
@@ -209,11 +208,27 @@ class DownloadTask(object):
             content = f.readlines()[2:-2]
         true_content = [i.strip(' ') for i in content]
 
+        # ``content.index`` in the loop made this quadratic on long books. A
+        # pre-built first-occurrence index covers the common case; when a title
+        # repeats, the search resumes after the previous match, exactly like
+        # repeated ``list.index`` calls would.
+        first_index = {}
+        for index, line in enumerate(content):
+            first_index.setdefault(line, index)
+        resume = {}
+
         intervals = []
         for i in self.hmzbook.allname:
             for j in i[1:]:
                 chapname = f'{i[0]} {j}\n'
-                curind = content.index(chapname)
+                start = resume.get(chapname)
+                if start is None:
+                    curind = first_index.get(chapname)
+                    if curind is None:
+                        raise ValueError(f'{chapname!r} is not in list')
+                else:
+                    curind = content.index(chapname, start)
+                resume[chapname] = curind + 1
                 content[curind] = ''
                 intervals.append(curind)
                 if j == '插图':

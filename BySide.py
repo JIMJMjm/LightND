@@ -2,9 +2,51 @@ from sys import exit
 from typing import Callable, overload
 
 from PySide6.QtCore import Signal, Qt
-from PySide6.QtGui import QMouseEvent, QFont, QIntValidator
-from PySide6.QtWidgets import QLabel, QButtonGroup, QScrollArea, QWidget, QPushButton, QCheckBox, QLineEdit, QLayout, \
-    QVBoxLayout
+from PySide6.QtGui import QIcon, QMouseEvent, QFont, QIntValidator, QPixmap
+from PySide6.QtWidgets import QApplication, QLabel, QButtonGroup, QScrollArea, QWidget, QPushButton, QCheckBox, \
+    QLineEdit, QLayout, QVBoxLayout
+
+from config import LANG
+
+_PIXMAP_CACHE = {}
+_ICON_CACHE = {}
+
+
+def cached_pixmap(path: str, size: tuple[int, int] = None) -> QPixmap:
+    """Load and optionally scale a pixmap once; QPixmap is implicitly shared."""
+    key = (path, size)
+    pixmap = _PIXMAP_CACHE.get(key)
+    if pixmap is None:
+        pixmap = QPixmap(path)
+        if size is not None:
+            pixmap = pixmap.scaled(*size)
+        _PIXMAP_CACHE[key] = pixmap
+    return pixmap
+
+
+def cached_icon(path: str) -> QIcon:
+    icon = _ICON_CACHE.get(path)
+    if icon is None:
+        icon = QIcon(path)
+        _ICON_CACHE[path] = icon
+    return icon
+
+
+# Shared style sheet for the text variant of ``ClickableLabel``: Qt parses it
+# once per application instead of once per label. Border colours vary per
+# label, so the picture variant keeps its own small sheet.
+_CLICKABLE_STYLE = (
+    'ClickableLabel[kind="text"] { color: black; }\n'
+    'ClickableLabel[kind="text"]:hover { color: blue; }'
+)
+
+
+def install_clickable_style() -> None:
+    app = QApplication.instance()
+    if app is None:
+        return
+    if app.styleSheet() != _CLICKABLE_STYLE:
+        app.setStyleSheet(_CLICKABLE_STYLE)
 
 
 def extand_list_to(lis, a, b):
@@ -30,21 +72,22 @@ class ClickableLabel(QLabel):
         super().__init__(text, parent)
         self.isEnabled = True
         self.setText(text)
-        effect = """
-        QLabel {
-            color: black;
-        }
-        QLabel:hover {
-            color: blue;  
-        }
-        """
-        eff_pic = '''QLabel { border: 2px solid transparent; }
-            QLabel:hover { border: 2px solid rgba''' + str(pic) + '''; }'''
 
         if pic:
-            self.setStyleSheet(eff_pic)
+            self.setProperty('kind', 'pic')
+            super().setStyleSheet(
+                'QLabel { border: 2px solid transparent; }\n'
+                f'QLabel:hover {{ border: 2px solid rgba{pic}; }}'
+            )
         else:
-            self.setStyleSheet(effect)
+            self.setProperty('kind', 'text')
+            install_clickable_style()
+
+    def setStyleSheet(self, styleSheet):
+        # A widget-level sheet replaces the shared click style, like before.
+        if styleSheet and self.property('kind'):
+            self.setProperty('kind', '')
+        super().setStyleSheet(styleSheet)
 
     def mousePressEvent(self, event: QMouseEvent):
         if not self.isEnabled:
@@ -180,7 +223,7 @@ class ScrollField(QScrollArea):
 class ExitButton(QPushButton):
     def __init__(self, parent=None, Geometry=None):
         super().__init__(parent)
-        self.setText('Exit')
+        self.setText(LANG['exit'])
         self.setFont(DefaultFont())
         self.clicked.connect(exit)
         if Geometry:

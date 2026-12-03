@@ -1,15 +1,17 @@
 import json
 from concurrent.futures.thread import ThreadPoolExecutor
 from datetime import datetime
-from os import listdir as ldr
-from os.path import exists as ext, getctime as gct
-from re import match as rmatch
+from functools import lru_cache
+from operator import eq as _eq, ge as _ge, gt as _gt, le as _le, lt as _lt
+from os import listdir as ldr, stat as ost
+from os.path import abspath as abp, exists as ext, getctime as gct
+from re import compile as rcompile
 from time import mktime as mkt, sleep
 from typing import Literal
 
 from pypinyin import slug
 
-from book_struct import BankedBook, BookLuxury, HmzedBook
+from book_struct import BankedBook, BookLuxury, HmzedBook, average_rating
 from config import CONFIG, confirm_name, read_json, find_hmz, save_json, makedir, modify_global_settings
 from netwk import get_fullinfo
 
@@ -22,6 +24,12 @@ ADVANCED_SEARCH_TRIGGER = CONFIG['ADVANCED_SEARCH_TRIGGER']
 ENABLE_BANK = CONFIG['ENABLE_BANK']
 BANK_UPDATE = CONFIG['BANK_UPDATE']
 HMZ_UPDATE = CONFIG['HMZ_UPDATE']
+
+# Operators accepted by the advanced search syntax (see ``parse_srh_unit``).
+SRH_COMPARATORS = {'>=': _ge, '<=': _le, '==': _eq, '>': _gt, '<': _lt}
+# ``%TAG%`` placeholders used by RMZ filename templates.
+RMZ_TAG_PATTERN = rcompile(r'^([A-Z]+)(?:\[(-?\d+)\])?$')
+
 makedir('novel')
 
 
@@ -60,12 +68,25 @@ def generate_book_bank():
     save_as_bank(pre_books)
 
 
+_BANK_CACHE = None
+
+
+def _bank_signature():
+    info = ost('bank.json')
+    return abp('bank.json'), info.st_mtime_ns, info.st_size
+
+
 def read_bank_file():
+    global _BANK_CACHE
     if not ext('bank.json'):
         generate_book_bank()
+    signature = _bank_signature()
+    if _BANK_CACHE is not None and _BANK_CACHE[0] == signature:
+        return list(_BANK_CACHE[1])
     bookbank = read_json('bank.json')
     newbookbank = [BankedBook(**i) for i in bookbank]
-    return newbookbank
+    _BANK_CACHE = (signature, newbookbank)
+    return list(newbookbank)
 
 
 def update_hmz(hmzpath):
@@ -101,6 +122,9 @@ def read_hmz_par(hmzpath: str, force_refresh=False, init=False) -> HmzedBook:
 
 
 def save_as_bank(bank: list[BankedBook]):
+    global _BANK_CACHE
+    # The file is about to change; the next read must parse it again.
+    _BANK_CACHE = None
     bank_dict = [i.toDict() for i in bank]
     return save_json('bank.json', bank_dict, format_=1 - SIMPLE_BANK_FILE)
 
@@ -200,6 +224,12 @@ def filter_liked_bw(liked: int, bw_list: list) -> list:
     return rt
 
 
+@lru_cache(maxsize=4096)
+def slug_sort_key(name: str) -> str:
+    """Pinyin sort key. Bank pages are re-sorted on every filter, so cache it."""
+    return slug(name, separator='')
+
+
 def order_bank(constraint: tuple, bank: list['BankedBook'] = None):
     """
     To order the bw_list as constraint ordered.
@@ -214,15 +244,12 @@ def order_bank(constraint: tuple, bank: list['BankedBook'] = None):
     sgn = True if constraint[1] == '-' else False
 
     def get_avg_rtg(bankinfo):
-        rtg = bankinfo.lux.rtg
-        if not rtg:
-            return 0.0
-        return sum(rtg.values()) / len(rtg)
+        return average_rating(bankinfo.lux.rtg)
 
     if not order or order == 3:
         return sorted(bank, key=lambda bk: (int(bk.numname), bk.name), reverse=sgn)
     elif order == 1:
-        return sorted(bank, key=lambda bk: (slug(bk.name, separator=''), int(bk.numname)), reverse=sgn)
+        return sorted(bank, key=lambda bk: (slug_sort_key(bk.name), int(bk.numname)), reverse=sgn)
     elif order == -1:
         return sorted(bank, key=get_avg_rtg, reverse=sgn)
     else:
@@ -242,11 +269,7 @@ def order_bw(constraint: tuple | None, bw_list: list) -> list:
         return bw_list
 
     def get_avg_rtg(bw):
-        rtg = bw.bankinfo.lux.rtg
-        if not rtg:
-            return 0.0
-        avg_w = sum(i[1] for i in rtg.values()) / len(rtg)
-        return sum(i[0] * i[1] / avg_w for i in rtg.values()) / len(rtg)
+        return average_rating(bw.bankinfo.lux.rtg)
 
     order = constraint[0]
     sgn = not constraint[1]
@@ -254,7 +277,7 @@ def order_bw(constraint: tuple | None, bw_list: list) -> list:
     if order == 0:
         return sorted(bw_list, key=lambda bk: (int(bk.bankinfo.numname), bk.bankinfo.name), reverse=sgn)
     elif order == 1:
-        return sorted(bw_list, key=lambda bk: (slug(bk.bankinfo.name, separator=''), int(bk.bankinfo.numname)),
+        return sorted(bw_list, key=lambda bk: (slug_sort_key(bk.bankinfo.name), int(bk.bankinfo.numname)),
                       reverse=sgn)
     elif order == 2:
         return sorted(bw_list, key=lambda bk: (int(bk.bankinfo.addtime), bk.bankinfo.name), reverse=sgn)
@@ -265,50 +288,35 @@ def order_bw(constraint: tuple | None, bw_list: list) -> list:
 
 
 def parse_srh_unit(unit_str: str) -> tuple | str:
-    if '>=' in unit_str:
-        cons_pair = unit_str.split('>=')[:2] + ['>=']
-    elif '<=' in unit_str:
-        cons_pair = unit_str.split('<=')[:2] + ['<=']
-    elif '=' in unit_str:
-        cons_pair = unit_str.split('=')[:2] + ['==']
-    elif '>' in unit_str:
-        cons_pair = unit_str.split('>')[:2] + ['>']
-    elif '<' in unit_str:
-        cons_pair = unit_str.split('<')[:2] + ['<']
+    for symbol in ('>=', '<=', '=', '>', '<'):
+        if symbol in unit_str:
+            break
     else:
         return unit_str
 
-    if cons_pair[0].strip().lower() == 'liked':
+    cons_pair = unit_str.split(symbol)[:2] + ['==' if symbol == '=' else symbol]
+    key = cons_pair[0].strip().lower()
+    compare = cons_pair[-1]
+
+    if key == 'liked':
         try:
-            cons_vl = int(cons_pair[1].strip())
+            value = int(cons_pair[1].strip())
         except ValueError:
             return unit_str
-        if cons_vl == 1 or cons_vl == 0:
-            return 'liked', cons_vl, cons_pair[-1]
+        if value == 0 or value == 1:
+            return 'liked', value, compare
         return unit_str
 
-    if cons_pair[0].strip().lower() == 'bunko' and cons_pair[-1] == '==':
-        return 'bunko', cons_pair[1], cons_pair[-1]
+    if key in ('bunko', 'writer', 'tag') and compare == '==':
+        return key, cons_pair[1], compare
 
-    if cons_pair[0].strip().lower() == 'writer' and cons_pair[-1] == '==':
-        return 'writer', cons_pair[1], cons_pair[-1]
-
-    if cons_pair[0].strip().lower() == 'tag' and cons_pair[-1] == '==':
-        return 'tag', cons_pair[1], cons_pair[-1]
-
-    if cons_pair[0].strip().lower() == 'numname':
+    if key in ('numname', 'star'):
+        convert = int if key == 'numname' else float
         try:
-            cons_vl = int(cons_pair[1].strip())
+            value = convert(cons_pair[1].strip())
         except ValueError:
             return unit_str
-        return 'numname', cons_vl, cons_pair[-1]
-
-    if cons_pair[0].strip().lower() == 'star':
-        try:
-            cons_vl = float(cons_pair[1].strip())
-        except ValueError:
-            return unit_str
-        return 'star', cons_vl, cons_pair[-1]
+        return key, value, compare
 
     return unit_str
 
@@ -324,6 +332,28 @@ def search_bank(keyword: str = '', bank=None):
     return rett
 
 
+def numname_literal(numname):
+    """Numeric value of a numname as the former inline ``eval`` produced it.
+
+    Book numbers are plain decimal strings; anything else keeps the legacy
+    Python-literal semantics (including its exceptions).
+    """
+    if isinstance(numname, str):
+        if numname.isascii() and numname.isdigit() and not (len(numname) > 1 and numname[0] == '0'):
+            return int(numname)
+        return eval(numname)
+    return numname
+
+
+def search_value(bk, field):
+    """Value compared by the advanced search for a numeric field."""
+    if field == 'numname':
+        return numname_literal(bk.bankinfo.numname)
+    if field == 'star':
+        return round(average_rating(bk.lux_info.rtg), 0)
+    return bk.bankinfo.lux.fav
+
+
 def search_bw(keyword: str = '', bw_list=None):
     if not bw_list:
         return []
@@ -333,33 +363,26 @@ def search_bw(keyword: str = '', bw_list=None):
 
     keyword = keyword[len(ADVANCED_SEARCH_TRIGGER):]
 
-    units = keyword.split(' ')
     params_ = []
     keywords = []
-    for unit in units:
+    for unit in keyword.split(' '):
         uts = parse_srh_unit(unit)
         if isinstance(uts, tuple):
             params_.append(uts)
             continue
         keywords.append(unit)
 
-    for i in params_:
-        if i[0] == 'numname':
-            bw_list = [bk for bk in bw_list if eval(f'{bk.bankinfo.numname}{i[2]}{i[1]}')]
-        if i[0] == 'star':
-            bw_list = [bk for bk in bw_list
-                       if eval(f'{round(sum(bk.lux_info.rtg.values()) / max(len(bk.lux_info.rtg.values()), 1), 0)}'
-                               f'{i[2]}{i[1]}')]
-        if i[0] == 'liked':
-            bw_list = [bk for bk in bw_list if eval(f'{bk.bankinfo.lux.fav}{i[2]}{i[1]}')]
-        if i[0] == 'tag':
-            bw_list = [bk for bk in bw_list if i[1] in bk.bankinfo.genre]
-        if i[0] == 'bunko':
-            bw_list = [bk for bk in bw_list if i[1] in bk.bankinfo.bunko]
-        if i[0] == 'writer':
-            bw_list = [bk for bk in bw_list if i[1] in bk.bankinfo.writer]
+    for field, value, symbol in params_:
+        if field == 'tag':
+            field = 'genre'
+        if field in ('genre', 'bunko', 'writer'):
+            bw_list = [bk for bk in bw_list if value in getattr(bk.bankinfo, field)]
+            continue
+        compare = SRH_COMPARATORS[symbol]
+        bw_list = [bk for bk in bw_list if compare(search_value(bk, field), value)]
 
-    return [i for i in bw_list if ' '.join(keywords) in i.search_str]
+    joined = ' '.join(keywords)
+    return [i for i in bw_list if joined in i.search_str]
 
 
 def get_all_info():
@@ -456,15 +479,14 @@ class BANK_parser:
                 rtg = i['lux']['rtg']
                 if not rtg:
                     continue
-                value1 = list(rtg.values())[0]
-                if isinstance(value1, list):
+                if isinstance(next(iter(rtg.values())), list):
                     self.version = 2
                     break
             for i in self.bank:
                 if self.version == 2:
                     break
                 rtg = i['lux']['rtg']
-                i['lux']['rtg'] = {i: [rtg[i], 1] for i in rtg.keys()}
+                i['lux']['rtg'] = {k: [v, 1] for k, v in rtg.items()}
                 banked_list.append(BankedBook(**i))
             return banked_list
 
@@ -535,8 +557,7 @@ def compare_banks(old_bank: list[BankedBook], new_bank_data: list[BankedBook]) -
 # ================================================================================================
 
 def tag_replace(tag: str, _data: BankedBook):
-    pattern = r'^([A-Z]+)(?:\[(-?\d+)\])?$'
-    mrt = rmatch(pattern, tag)
+    mrt = RMZ_TAG_PATTERN.match(tag)
     if not mrt:
         return ''
     match_list = [mrt.group(1), None if mrt.group(2) is None else int(mrt.group(2))]
@@ -556,33 +577,22 @@ def tag_replace(tag: str, _data: BankedBook):
 
 
 def parse_rmz_format(_format: str, _data: BankedBook) -> str:
-    i = 0
-    component = 0
-    goal = ''
-    temp = ''
-    while i < len(_format):
-        if _format[i] == '%' and not component:
-            component = 1
-            i += 1
-            continue
-        if _format[i] == '%' and component:
-            replacement = tag_replace(temp, _data)
-            if not replacement:
-                goal += f'%{temp}%'
-            else:
-                goal += replacement
-            temp = ''
-            component = 0
-            i += 1
-            continue
-        if component:
-            temp += _format[i]
-            i += 1
-            continue
-
-        goal += _format[i]
-        i += 1
-    return goal
+    parts = []
+    cursor = 0
+    while True:
+        start = _format.find('%', cursor)
+        if start < 0:
+            parts.append(_format[cursor:])
+            return ''.join(parts)
+        end = _format.find('%', start + 1)
+        parts.append(_format[cursor:start])
+        if end < 0:
+            # Unterminated tag: everything after the opening '%' is discarded.
+            return ''.join(parts)
+        temp = _format[start + 1:end]
+        replacement = tag_replace(temp, _data)
+        parts.append(f'%{temp}%' if not replacement else replacement)
+        cursor = end + 1
 
 
 def save_as_rmz(_type: Literal[1, 2, 3], _data: BankedBook, path, filename: str = None) -> str:

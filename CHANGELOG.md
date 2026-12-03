@@ -1,14 +1,19 @@
-## LightND - 代码结构整理（2026-11-30）
+## LightND - Release v8.8.1
 
-### 变更内容（无功能变更）：
- - 模块合并：项目 Python 模块由 20 个减少至 9 个（`config` / `book_struct` / `bookbank` / `netwk` / `downloadprocess` / `txtprocess` / `BySide` / `ui` / `LightNV`），另保留独立脚本 `uploader.py`。
-   - `ui/` 包的 8 个界面模块与 `prg_import.py` 合并为 `ui.py`；
-   - `prg_export.py` 合并进 `bookbank.py`；
-   - `image_search.py` 合并进 `netwk.py`（搜索历史改为首次使用时加载，行为不变）；
-   - `ftpsync.py` 合并进 `LightNV.py`；
-   - 删除无引用的临时脚本 `novelsrh.py`、`timetest.py`。
- - 合并过程仅做等价代码搬移，未修改任何业务逻辑；`ui/ui_update.py` 中的 `TitleWidget` / `VolumeWidget` / `font1~3` 与其他界面模块重名，分别改名为 `UpdateTitleWidget` / `UpdateVolumeWidget` / `UPD_FONT_1~3`。
- - 各界面模块原有的 `activate()` / `main()` 演示入口被移除（合并后单模块只能有一个 `__main__`）。
+### What's New:
+ - 书库页面改为虚拟化渲染：只创建和摆放可视区域内的图书组件，滚动时按需补齐；筛选、排序、搜索后的重绘明显加快。
+ - 界面文本补全本地化：任务清单、更新窗口、RMZ 导入、警告对话框、文件选择过滤器等原先硬编码的文本，现在都会随`LANGUAGE`切换。
+
+### Improvements:
+ - 项目结构整理：Python 模块由 20 个精简为 10 个（`config` / `book_struct` / `bookbank` / `netwk` / `downloadprocess` / `txtprocess` / `BySide` / `ui` / `LightNV`），另保留独立脚本`uploader.py`。
+ - `bank.json`增加进程内缓存（以路径、修改时间与文件大小判断失效），一次刷新不再反复解析同一份书库。
+ - 复杂函数等价优化：书库搜索改用运算符分发表，拼音排序键缓存，RMZ文件名模板改为分段扫描，章节拆分的定位由O(n²)降为O(n)，刷新书库的成员判断改用集合等；未涉及逻辑的函数保持原样。
+ - 星级、心形、箭头等图标改为共享缓存，`ClickableLabel`的悬停样式改为应用级样式表，减少重复的图片加载与样式解析。
+ - 加权评分的平均值统一按“分数×权重÷权重和”计算，旧版无权重数据按权重1处理。
+
+### Bug Fixes:
+ - 修复加权评分（`[分数, 权重]`）导致的书库评分排序、`star`高级搜索、评分窗口和RMZ导入窗口崩溃。
+ - 修复导入旧格式RMZ（评分为纯数字）后评分无法正常显示的问题。
 
 
 ## LightND - Release v8.8

@@ -210,34 +210,25 @@ class GetRq:
         if PROXY_PORT >= 0:
             self.request(gbk=True, proxy_port=PROXY_PORT)
 
-        if _type == 'i':
-            sleep(TRST)
-            return self.index_page_parser()
-        if _type == 'b':
-            sleep(TRST)
-            return self.book_page_parser()
-        if _type == 'f':
-            sleep(TRST)
-            return self.image_folder_page_parser()
-        if _type == 't':
-            sleep(TRST)
-            return self.text_page_parser()
-        if _type == 'm':
-            sleep(TRST)
-            return self.thumbrail_page_parser()
-        if _type == 'w':
-            sleep(TRST)
-            return self.book_node_parser()
-        if _type == 'o':
-            sleep(TRST)
-            return self.soup
-        if _type == 'test':
-            sleep(TRST)
-            return self.test_parser()
-        if _type == 'r':
-            sleep(TRST)
-            return self.image_folder_page_parser(search=True)
-        return None
+        parser = PAGE_PARSERS.get(_type)
+        if parser is None:
+            return None
+        sleep(TRST)
+        return parser(self)
+
+
+# Response type -> parser, dispatched by ``GetRq.run``.
+PAGE_PARSERS = {
+    'i': GetRq.index_page_parser,
+    'b': GetRq.book_page_parser,
+    'f': GetRq.image_folder_page_parser,
+    't': GetRq.text_page_parser,
+    'm': GetRq.thumbrail_page_parser,
+    'w': GetRq.book_node_parser,
+    'o': lambda rq_: rq_.soup,
+    'test': GetRq.test_parser,
+    'r': lambda rq_: rq_.image_folder_page_parser(search=True),
+}
 
 
 def get_alllist(numname: str, typ: str = 'allnet'):

@@ -3,7 +3,7 @@
 > 轻小说下载、管理与格式转换桌面工具  
 > Light Novel Downloader & Manager — 基于 PySide6 构建
 
-**当前版本**: Release v8.5.3  
+**当前版本**: Release v8.8.1  
 **运行平台**: Windows (x64)  
 **语言支持**: English / 中文
 

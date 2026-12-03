@@ -1,6 +1,6 @@
 # LightND 开发者指南
 
-> 版本：Release v8.8  
+> 版本：Release v8.8.1  
 > 最后更新：2026-11-30
 
 ---
@@ -391,7 +391,7 @@ EPUB 生成支持两条路径：
 
 | 函数                      | 说明                                    |
 |-------------------------|---------------------------------------|
-| `read_bank_file()`      | 读取 bank.json，自动重建缺失的书库                |
+| `read_bank_file()`      | 读取 bank.json，自动重建缺失的书库（进程内缓存，按路径/修改时间/大小失效） |
 | `generate_book_bank()`  | 扫描 novel/ 目录，从各 .hmz 文件重建 bank.json   |
 | `get_global_hmzfiles()` | 多线程预加载全部 .hmz 文件（启动时调用）               |
 | `add_to_bank()`         | 添加书籍，自动检测书名变更并导出旧数据为 RMZ              |
@@ -616,13 +616,13 @@ MainWindow 使用 `QTabWidget` 管理三个标签页：
 
 ### 8.2 书库渲染机制
 
-书库采用**动态渲染（懒加载）**策略：
+书库采用**虚拟化渲染**策略：
 
-1. `render_book_bank()` 创建 `WidgetGrid`，设置若干列网格，计算总高度
-2. 仅屏幕上需显示的书调用 `Initialize()` 完成完整渲染
-3. 其余书作为占位控件加入网格
-4. 用户滚动时，`init_bwlist(y_pos)` 根据当前滚动位置计算可见行，按需初始化相邻区域的 BookWidget
-5. 未渲染的书被移到 `hidden_veil`（隐藏容器）以避免资源占用
+1. `MainWindow` 初始化时创建一个持久的 `WidgetGrid` 作为滚动区内容
+2. `render_book_bank()` 只更新网格高度与当前筛选列表，并把可视行（含 `RENDER_RANGE` 缓冲）内的 BookWidget 挂载、定位并 `Initialize()`
+3. 视口外的控件保持隐藏，不做布局也不初始化
+4. 用户滚动时，`init_bwlist(y_pos)` 按行号补齐当前可见区域
+5. 筛选/排序不再重建网格或重排全部控件，每次只处理约一屏的组件
 
 ### 8.3 信号/槽连接
 
@@ -736,6 +736,8 @@ label.setText(LANG['DL_StartB'])  # "Start Download" 或 "开始下载"
 
 ### 10.3 命名约定
 
+新增的用户可见文本（按钮、标题、提示、文件过滤器等）必须先加入 `ALL_TEXT`，不要在控件里硬编码；对话框按钮文字同样使用 `LANG`。
+
 翻译 Key 的命名前缀：
 
 | 前缀          | 含义                | 示例                                 |
@@ -747,6 +749,11 @@ label.setText(LANG['DL_StartB'])  # "Start Download" 或 "开始下载"
 | `BW_`       | 书籍卡片 (BookWidget) | `BW_rating`, `BW_progress`         |
 | `CFG_`      | 配置 (Config)       | `CFG_ENABLE_PANDOC`, `CFG_window`  |
 | `CTASK_`    | 细节窗口              | `CTASK_window`, `CTASK_select_all` |
+| `RMZ_`      | RMZ 导入             | `RMZ_window`, `RMZ_prg_current`    |
+| `SR_`       | 插图搜索              | `SR_Start`, `SR_select_hmzvol`     |
+| `CLOUD_`    | 云同步               | `CLOUD_HOST`, `CLOUD_PH_USER`      |
+| `WARN_`     | 警告对话框             | `WARN_ADDBANK_TITLE`, `WARN_OK`    |
+| `FTP_`      | FTP 状态消息          | `FTP_UPLOAD_DONE`                  |
 | `RT_`       | 评分 (Rating)       | `RT_window`                        |
 | `PG_`       | 进度 (Progress)     | `PG_window`                        |
 | `UPD_`      | 更新 (Update)       | `UPD_window`                       |

@@ -11,7 +11,7 @@ class ConfigInterval:
 
 CONFIGINTERVAL = ConfigInterval()
 DEFAULT_SETTING = {
-    'VERSION': [1, 8, 8, 0],
+    'VERSION': [0, 8, 8, 1],
     'BANK_UPDATE': False,
     'HMZ_UPDATE': False,
     "General": CONFIGINTERVAL,
@@ -442,6 +442,59 @@ def translate_to(code: str) -> dict[str, str]:
                              "{}.",
                     'zh-CN': "启用基于远程FTP云同步。请在云同步标签页中配置FTP服务器。\n默认值: {}。"
                 },
+                # UI text that used to be hard-coded in widgets and dialogs.
+                "CTASK_confirm": {'en-US': "Confirm", 'zh-CN': "确认"},
+                "UPD_additions": {'en-US': "Additions:", 'zh-CN': "新增："},
+                "UPD_modifications": {'en-US': "Modifications:", 'zh-CN': "修改："},
+                "TODOLIST_index": {'en-US': "No.", 'zh-CN': "序号"},
+                "TODOLIST_numname": {'en-US': "Numname", 'zh-CN': "数字编号"},
+                "TODOLIST_import": {'en-US': "Import", 'zh-CN': "导入"},
+                "TODOLIST_filter": {'en-US': "Text Files (*.txt)", 'zh-CN': "文本文件 (*.txt)"},
+                "RMZ_window": {'en-US': "Import RMZ", 'zh-CN': "导入RMZ"},
+                "RMZ_prg_current": {'en-US': "Current Reading progress", 'zh-CN': "当前阅读进度"},
+                "RMZ_prg_imported": {'en-US': "Imported Reading progress", 'zh-CN': "导入的阅读进度"},
+                "RMZ_rtg_current": {'en-US': "Current Ratings", 'zh-CN': "当前评分"},
+                "RMZ_rtg_imported": {'en-US': "Imported Ratings", 'zh-CN': "导入的评分"},
+                "RMZ_filter": {'en-US': "Rmz (*.rmz)", 'zh-CN': "Rmz (*.rmz)"},
+                "CV_filter_md": {'en-US': "MD-Like Files (*.docx, *.md)", 'zh-CN': "类MD文件 (*.docx, *.md)"},
+                "CV_filter_image": {'en-US': "Image Files (*.jpg; *.png; *jpeg)",
+                                    'zh-CN': "图像文件 (*.jpg; *.png; *jpeg)"},
+                "SR_select_hmzvol": {'en-US': "Select Hmzvolume", 'zh-CN': "选择HMZ分卷"},
+                "SR_select_hmzbook": {'en-US': "Select HmzBook", 'zh-CN': "选择HMZ书籍"},
+                "CLOUD_PH_USER": {'en-US': "username", 'zh-CN': "用户名"},
+                "CLOUD_PH_PASS": {'en-US': "password", 'zh-CN': "密码"},
+                "WARN_ADDBANK_TITLE": {'en-US': "Warning while adding new book to Bank",
+                                       'zh-CN': "添加新书到书库时的警告"},
+                "WARN_ADDBANK_TEXT": {'en-US': "<b>The book name has possibly changed.</b>",
+                                      'zh-CN': "<b>书名可能已发生变化。</b>"},
+                "WARN_ADDBANK_INFO": {'en-US': "Reading progress and rankings are automatically exported.",
+                                      'zh-CN': "阅读进度与评分已自动导出。"},
+                "WARN_COPYRIGHT_TITLE": {'en-US': "Warning while downloading", 'zh-CN': "下载时的警告"},
+                "WARN_COPYRIGHT_TEXT": {'en-US': "This book was taken down for <b>No copyright</b>.",
+                                        'zh-CN': "本书因<b>版权问题</b>已下架。"},
+                "WARN_COPYRIGHT_INFO": {
+                    'en-US': "Downloading from the server directly.<br>Detail mode and "
+                             "illustration download is now invalid.",
+                    'zh-CN': "将直接从服务器下载。<br>细节模式与插图下载现已失效。"},
+                "WARN_RESET_TITLE": {'en-US': "Warning", 'zh-CN': "警告"},
+                "WARN_RESET_TEXT": {'en-US': "<b>You are trying to RESET your bank.</b>",
+                                    'zh-CN': "<b>你正在尝试重置书库。</b>"},
+                "WARN_RESET_INFO": {
+                    'en-US': "This process is PERMANENT.<br>All reading process, ratings and other "
+                             "data will be lost.<br>Continue anyway?",
+                    'zh-CN': "此操作不可撤销。<br>所有阅读进度、评分及其他数据都会丢失。<br>仍要继续吗？"},
+                "WARN_OK": {'en-US': "OK", 'zh-CN': "确定"},
+                "WARN_YES": {'en-US': "Yes", 'zh-CN': "是"},
+                "WARN_NO": {'en-US': "No", 'zh-CN': "否"},
+                "FTP_ERR_NOT_CONNECTED": {'en-US': "Not connected", 'zh-CN': "未连接"},
+                "FTP_ERR_NO_LOCAL_BANK": {'en-US': "Local bank.json not found.",
+                                          'zh-CN': "未找到本地 bank.json。"},
+                "FTP_UPLOAD_DONE": {'en-US': "Upload complete.", 'zh-CN': "上传完成。"},
+                "FTP_DOWNLOAD_DONE": {'en-US': "Download complete.", 'zh-CN': "下载完成。"},
+                "FTP_ERR_REMOTE_DIR": {'en-US': "Remote directory {} not found. Upload first.",
+                                       'zh-CN': "远程目录 {} 不存在，请先上传。"},
+                "FTP_ERR_REMOTE_FILE": {'en-US': "Remote file {} not found. Upload first.",
+                                        'zh-CN': "远程文件 {} 不存在，请先上传。"},
                 "CFG_NONE": {
                     'en-US': "No Info for {}.",
                     'zh-CN': "无 {} 信息。"

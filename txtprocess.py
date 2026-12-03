@@ -369,38 +369,34 @@ class HFolderMD(HFolder):
 
     @staticmethod
     def form_text(chapfile, vollen, *arg):
-        chapstr = ''
         with open(chapfile, 'r', encoding='utf-8') as fchap:
             lines = fchap.readlines()
         lines = [i.strip() for i in lines]
         lines[0] = lines[0][vollen+1:]
-        chapstr += put_headings_md(lines[0], 1)
-        chapstr += '\n\n'.join(lines[1:]) + '\n\n'
-
-        return chapstr
+        return put_headings_md(lines[0], 1) + '\n\n'.join(lines[1:]) + '\n\n'
 
     def form_each_volume(self, chapdir):
         cover = None
-        finalstr = put_title_page_md(self.name, self.writer)
+        parts = [put_title_page_md(self.name, self.writer)]
         vname = chapdir.split('/')[-1]
-        finalstr += put_headings_md(vname, 0)
+        parts.append(put_headings_md(vname, 0))
 
         for i in range(1, len(ldr(chapdir))+1):
             try:
-                finalstr += self.form_text(f'{chapdir}/{i}.txt', len(vname))
+                parts.append(self.form_text(f'{chapdir}/{i}.txt', len(vname)))
             except FileNotFoundError:
                 continue
 
         if '插图' in ldr(chapdir):
             firstp = ordered_ldr(chapdir, '.jpg')[0][0]
-            finalstr += put_headings_md('插图', 1)
-            finalstr += self.form_pict_fdr(chapdir + '/插图')
+            parts.append(put_headings_md('插图', 1))
+            parts.append(self.form_pict_fdr(chapdir + '/插图'))
             cover = f'{chapdir}/插图/{firstp}'
 
-        return cover, finalstr
+        return cover, ''.join(parts)
 
     def formslice(self, slice_ind, filename, slice_=True):
-        finalstr = ''
+        parts = []
         goalname = self.folder + '/' + filename
         if slice_:
             makedir(self.folder + '/Slices')
@@ -414,23 +410,23 @@ class HFolderMD(HFolder):
             if slice_ind[i]:
                 partial_allnet.append(self.allnet[i])
 
-        finalstr += put_title_page_md(self.name, self.writer)
+        parts.append(put_title_page_md(self.name, self.writer))
         prg = TProgressBar(len(partial_allnet), 30, 'FM')
         for i in range(len(partial_allnet)):
             prg.next()
             vol_name = partial_allnet[i][0]
-            finalstr += put_headings_md(vol_name, 0)
+            parts.append(put_headings_md(vol_name, 0))
             curdir = f'{self.folder}/{vol_name}'
             curcontent, b_ill = ordered_ldr(curdir)
             for j in curcontent:
                 chappath = f'{curdir}/{j}'
-                finalstr += self.form_text(chappath, len(vol_name))
+                parts.append(self.form_text(chappath, len(vol_name)))
 
             if not b_ill:
                 continue
-            finalstr += put_headings_md(f'插图', 1)
-            finalstr += self.form_pict_fdr(curdir + '/插图')
-        self.save_md(goalname, finalstr)
+            parts.append(put_headings_md(f'插图', 1))
+            parts.append(self.form_pict_fdr(curdir + '/插图'))
+        self.save_md(goalname, ''.join(parts))
         print(LANG['TX_Finished'])
         return 1
 

@@ -55,6 +55,45 @@ class BookLuxury:
         return hash(tuple(self.prg))
 
 
+def rating_entry(value) -> tuple:
+    """Return ``(score, weight)`` for one luxury rating value.
+
+    Since the weighted rating system volumes store ``[score, weight]``; older
+    data (and imported RMZ files) store a plain score, which counts as weight 1.
+    """
+    if isinstance(value, (list, tuple)):
+        return value[0], value[1]
+    return value, 1
+
+
+def average_rating(rtg: dict) -> float:
+    """Weighted average of a luxury rating dict; 0.0 when nothing is rated."""
+    if not rtg:
+        return 0.0
+    if all(isinstance(v, (list, tuple)) for v in rtg.values()):
+        total_weight = sum(v[1] for v in rtg.values())
+        if not total_weight:
+            return 0.0
+        return sum(v[0] * v[1] for v in rtg.values()) / total_weight
+    if any(isinstance(v, (list, tuple)) for v in rtg.values()):
+        total_weight = sum(rating_entry(v)[1] for v in rtg.values())
+        if not total_weight:
+            return 0.0
+        return sum(rating_entry(v)[0] * rating_entry(v)[1] for v in rtg.values()) / total_weight
+    return sum(rtg.values()) / len(rtg)
+
+
+# ``BankedBook`` fields addressable by name or by legacy tuple index.
+BANK_ITEM_FIELDS = {
+    'numname': 'numname', 0: 'numname',
+    'name': 'name', 1: 'name',
+    'writer': 'writer', 2: 'writer',
+    'bunko': 'bunko', 3: 'bunko',
+    'genre': 'genre', 4: 'genre',
+    'addtime': 'addtime', 5: 'addtime',
+}
+
+
 class BankedBook(Book):
     @overload
     def __init__(self, *, numname, name, writer,
@@ -103,18 +142,12 @@ class BankedBook(Book):
         }
 
     def __getitem__(self, item: str | int):
-        if item == 'numname' or item == 0:
-            return self.numname
-        elif item == 'name' or item == 1:
-            return self.name
-        elif item == 'writer' or item == 2:
-            return self.writer
-        elif item == 'bunko' or item == 3:
-            return self.bunko
-        elif item == 'genre' or item == 4:
-            return self.genre
-        elif item == 'addtime' or item == 5:
-            return self.addtime
+        try:
+            field = BANK_ITEM_FIELDS.get(item)
+        except TypeError:  # unhashable item: report it like any other invalid key
+            field = None
+        if field is not None:
+            return getattr(self, field)
         print('Invalid book item:', item)
         return None
 
